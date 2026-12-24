@@ -12,6 +12,7 @@ class Preset {
   int aviso;
   bool combos;
   int cadaCombo;
+  bool cada30;
 
   Preset({
     required this.nombre,
@@ -20,6 +21,7 @@ class Preset {
     this.aviso = 10,
     this.combos = false,
     this.cadaCombo = 8,
+    this.cada30 = true,
   });
 
   Map<String, dynamic> aJson() => {
@@ -29,6 +31,7 @@ class Preset {
     'aviso': aviso,
     'combos': combos,
     'cadaCombo': cadaCombo,
+    'cada30': cada30,
   };
 
   factory Preset.deJson(Map<String, dynamic> j) => Preset(
@@ -40,6 +43,7 @@ class Preset {
     aviso: j['aviso'] as int,
     combos: j['combos'] as bool,
     cadaCombo: j['cadaCombo'] as int,
+    cada30: j['cada30'] as bool? ?? true,
   );
 }
 
@@ -123,10 +127,12 @@ class Almacen extends ChangeNotifier {
   Map<String, Dia> dias = {};
   List<Alumno> alumnos = [];
   Set<int> diasClase = {1, 2, 3, 4, 5};
-  double cuota = 400;
+  double cuota = 400; // precio por mes
+  double cuotaSemana = 100;
+  bool voz = true; // la voz anuncia rounds y descansos
   int color = 0xFFD7261E;
   String? fondo; // base64
-  Map<String, Sonido> sonidos = {}; // 'inicio', 'aviso', 'fin'
+  Map<String, Sonido> sonidos = {}; // ver 'eventos' en sonidos.dart
   List<String> combinaciones = [
     'Jab, cross',
     'Jab, jab, cross',
@@ -185,6 +191,8 @@ class Almacen extends ChangeNotifier {
     'alumnos': alumnos.map((a) => a.aJson()).toList(),
     'diasClase': diasClase.toList(),
     'cuota': cuota,
+    'cuotaSemana': cuotaSemana,
+    'voz': voz,
     'color': color,
     'fondo': fondo,
     'sonidos': sonidos.map(
@@ -218,6 +226,8 @@ class Almacen extends ChangeNotifier {
     final dc = (j['diasClase'] as List).cast<int>().toSet();
     final combos = (j['combinaciones'] as List).cast<String>().toList();
     final cuotaNueva = (j['cuota'] as num).toDouble();
+    final cuotaSemanaNueva = (j['cuotaSemana'] as num?)?.toDouble() ?? 100;
+    final vozNueva = j['voz'] as bool? ?? true;
     final colorNuevo = j['color'] as int;
     final fondoNuevo = j['fondo'] as String?;
     final activoNuevo = j['activo'] as int;
@@ -229,6 +239,8 @@ class Almacen extends ChangeNotifier {
     diasClase = dc;
     combinaciones = combos;
     cuota = cuotaNueva;
+    cuotaSemana = cuotaSemanaNueva;
+    voz = vozNueva;
     color = colorNuevo;
     fondo = fondoNuevo;
     activo = activoNuevo;

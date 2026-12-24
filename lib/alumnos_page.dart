@@ -6,24 +6,31 @@ import 'datos.dart';
 import 'logica.dart';
 
 class Estado {
-  final DateTime? fin; // último día de la mensualidad más reciente
+  final DateTime? fin; // último día pagado
+  final bool semanal; // su último pago fue por semana
   final int clases;
   final double deuda;
-  Estado(this.fin, this.clases, this.deuda);
+  Estado(this.fin, this.clases, this.deuda, {this.semanal = false});
 
   bool get vencida => fin != null && fin!.isBefore(soloDia(DateTime.now()));
-  bool get porVencer => fin != null && !vencida && clases <= 3;
+  bool get porVencer =>
+      fin != null && !vencida && clases <= (semanal ? 1 : 3);
 }
 
-DateTime finDe(Cargo c) =>
-    finConReposicion(deClave(c.fecha), almacen.diasClase, almacen.cancelados);
+DateTime finDe(Cargo c) => finConReposicion(
+  deClave(c.fecha),
+  almacen.diasClase,
+  almacen.cancelados,
+  periodo: c.periodo,
+  cantidad: c.cantidad,
+);
 
 Estado estadoDe(Alumno a) {
   final mens = a.cargos.where((c) => c.mensualidad).toList()
     ..sort((x, y) => x.fecha.compareTo(y.fecha));
   final deuda = totalDeuda(a.cargos);
   if (mens.isEmpty) return Estado(null, 0, deuda);
-  // Si ya se cobró el mes siguiente por adelantado, se suman las clases.
+  // Si ya se cobró otro periodo por adelantado, se suman las clases.
   var clases = 0;
   for (final c in mens) {
     clases += clasesRestantes(
@@ -34,12 +41,13 @@ Estado estadoDe(Alumno a) {
       almacen.cancelados,
     );
   }
-  return Estado(finDe(mens.last), clases, deuda);
+  final fin = mens.map(finDe).reduce((x, y) => x.isAfter(y) ? x : y);
+  return Estado(fin, clases, deuda, semanal: mens.last.periodo == 'semana');
 }
 
 (String, Color) resumen(Estado e) {
   if (e.deuda > 0) return ('Debe ${pesos(e.deuda)}', const Color(0xFFFF6B60));
-  if (e.fin == null) return ('Sin mensualidad', Colors.white60);
+  if (e.fin == null) return ('Sin pago de clases', Colors.white60);
   if (e.vencida) return ('Vencida', const Color(0xFFFF6B60));
   if (e.porVencer)
     return ('Quedan ${e.clases} clases', const Color(0xFFD9B25F));
@@ -119,10 +127,47 @@ class FichaAlumno extends StatelessWidget {
   ];
 
   Future<void> _mensualidad(BuildContext context, Alumno a) async {
+    final periodo = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('Por semana'),
+              onTap: () => Navigator.pop(context, 'semana'),
+            ),
+            ListTile(
+              title: const Text('Por mes'),
+              onTap: () => Navigator.pop(context, 'mes'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (periodo == null || !context.mounted) return;
+    final semanal = periodo == 'semana';
+    final unidades = semanal ? 'semanas' : 'meses';
+    final c = await pedirTexto(
+      context,
+      '¿Cuántas ${semanal ? 'semanas' : 'mensualidades'} paga?',
+      inicial: '1',
+      numero: true,
+    );
+    if (c == null || !context.mounted) return;
+    final cantidad = int.tryParse(c.trim());
+    if (cantidad == null || cantidad < 1 || cantidad > 52) {
+      mensaje(context, 'Escribe un número de $unidades entre 1 y 52.');
+      return;
+    }
+    final unitario = semanal ? almacen.cuotaSemana : almacen.cuota;
+    final concepto = cantidad > 1
+        ? '$cantidad $unidades'
+        : (semanal ? 'Semana' : 'Mensualidad');
     final t = await pedirTexto(
       context,
-      'Precio de la mensualidad',
-      inicial: almacen.cuota.toStringAsFixed(0),
+      'Precio total ($concepto)',
+      inicial: (unitario * cantidad).toStringAsFixed(0),
       numero: true,
     );
     if (t == null) return;
@@ -144,13 +189,23 @@ class FichaAlumno extends StatelessWidget {
       lastDate: DateTime(2040),
     );
     if (inicio == null) return;
-    almacen.cuota = precio;
+    // Se recuerda el precio por unidad solo cuando se cobra una: si se cobran
+    // varias puede ser con descuento.
+    if (cantidad == 1) {
+      if (semanal) {
+        almacen.cuotaSemana = precio;
+      } else {
+        almacen.cuota = precio;
+      }
+    }
     a.cargos.add(
       Cargo(
-        concepto: 'Mensualidad',
+        concepto: concepto,
         precio: precio,
         fecha: clave(inicio),
         mensualidad: true,
+        periodo: periodo,
+        cantidad: cantidad,
       ),
     );
     almacen.guardar();
@@ -235,8 +290,8 @@ class FichaAlumno extends StatelessWidget {
       texto += 'Tienes un saldo pendiente de ${pesos(e.deuda)}. ';
     if (e.fin != null) {
       texto += e.vencida
-          ? 'Tu mensualidad venció el ${fechaCorta(e.fin!)}.'
-          : 'Tu mensualidad vence el ${fechaCorta(e.fin!)}.';
+          ? 'Tu pago de clases venció el ${fechaCorta(e.fin!)}.'
+          : 'Tu pago de clases vence el ${fechaCorta(e.fin!)}.';
     }
     final ok = await launchUrl(
       Uri.https('wa.me', '/$tel', {'text': texto}),
@@ -274,7 +329,7 @@ class FichaAlumno extends StatelessWidget {
             ),
             if (e.fin != null)
               Text(
-                'Mensualidad hasta el ${fechaCorta(e.fin!)} · quedan ${e.clases} clases',
+                'Pagado hasta el ${fechaCorta(e.fin!)} · quedan ${e.clases} clases',
               ),
             Text('Asistencias registradas: $asistencias'),
             const SizedBox(height: 12),
@@ -284,7 +339,7 @@ class FichaAlumno extends StatelessWidget {
             ),
             OutlinedButton(
               onPressed: () => _mensualidad(context, a),
-              child: const Text('+ Cobrar mensualidad'),
+              child: const Text('+ Cobrar semana o mes'),
             ),
             OutlinedButton(
               onPressed: () => _venta(context, a),

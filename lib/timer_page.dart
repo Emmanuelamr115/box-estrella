@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'datos.dart';
 import 'logica.dart';
+import 'segundo_plano.dart';
 import 'sonidos.dart';
 
 class TimerPage extends StatefulWidget {
@@ -26,13 +27,17 @@ class _TimerPageState extends State<TimerPage> {
   Duration _resta = Duration.zero;
   DateTime _finFase = DateTime.now();
   DateTime _siguienteCombo = DateTime.now();
-  int _ultimoPitido = -1;
+  bool _cuentaHecha = false;
+  Future<void>? _campanaFinal;
+  int _ultimaMarca = 0;
+  int _turno = 0; // cambia al pausar o cambiar de fase
   Preset? _preset; // el que se está corriendo
 
   @override
   void dispose() {
     _tic?.cancel();
     _pantalla(false);
+    SegundoPlano.detener();
     super.dispose();
   }
 
@@ -61,11 +66,14 @@ class _TimerPageState extends State<TimerPage> {
     _siguienteCombo = DateTime.now().add(const Duration(seconds: 3));
     _tic = Timer.periodic(const Duration(milliseconds: 100), (_) => _avanzar());
     _pantalla(true);
+    SegundoPlano.iniciar();
     setState(() => _corriendo = true);
   }
 
   void _pausar() {
     _tic?.cancel();
+    _turno++;
+    SegundoPlano.detener();
     _resta = _finFase.difference(DateTime.now());
     sonidos.callar();
     _pantalla(false);
@@ -74,6 +82,8 @@ class _TimerPageState extends State<TimerPage> {
 
   void _reiniciar() {
     _tic?.cancel();
+    _turno++;
+    SegundoPlano.detener();
     sonidos.callar();
     _pantalla(false);
     setState(() {
@@ -83,38 +93,54 @@ class _TimerPageState extends State<TimerPage> {
     });
   }
 
-  void _empezarFase({bool trasRound = false}) {
+  /// Primero [antes] (la campana anterior), luego el efecto [evento] y al
+  /// final la voz, para que no se encimen. Se corta si se pausa o cambia de fase.
+  Future<void> _sonar({Future<void>? antes, String? evento, String? voz}) async {
+    final turno = _turno;
+    bool vigente() => mounted && _turno == turno;
+    if (antes != null) await antes;
+    if (!vigente()) return;
+    if (evento != null) await sonidos.tocar(evento);
+    if (vigente() && voz != null && almacen.voz) await sonidos.decir(voz);
+  }
+
+  void _empezarFase() {
     final f = _fases[_i];
     _resta = Duration(seconds: f.segundos);
     _avisado = false;
-    _ultimoPitido = -1;
-    if (f.tipo == TipoFase.round) {
-      if (trasRound) {
-        // Sin descanso: deja que se oiga la campana final antes de la inicial.
-        final indice = _i;
-        Future.delayed(const Duration(milliseconds: 2200), () {
-          if (mounted && _corriendo && _i == indice) sonidos.tocar('inicio');
-        });
-      } else {
-        sonidos.tocar('inicio');
-      }
+    _cuentaHecha = false;
+    _ultimaMarca = 0;
+    _turno++;
+    final antes = _campanaFinal;
+    _campanaFinal = null;
+    switch (f.tipo) {
+      case TipoFase.preparacion:
+        _sonar(evento: 'cuenta', voz: 'Prepárense');
+      case TipoFase.round:
+        _sonar(antes: antes, evento: 'inicio', voz: 'Ronda ${f.round + 1}');
+      case TipoFase.descanso:
+        _sonar(antes: antes, voz: 'Descanso');
     }
   }
 
   void _saltar() {
     if (!_enSesion) return;
-    final eraRound = _fases[_i].tipo == TipoFase.round;
     if (_i >= _fases.length - 1) return _terminar();
     setState(() {
       _i++;
-      _empezarFase(trasRound: eraRound);
+      _empezarFase();
       _finFase = DateTime.now().add(_resta);
     });
   }
 
   void _terminar() {
     _tic?.cancel();
+    _turno++;
     _pantalla(false);
+    // Se espera a que suene la campana final antes de soltar el 2º plano.
+    Future.delayed(const Duration(seconds: 8), () {
+      if (!_corriendo) SegundoPlano.detener();
+    });
     setState(() {
       _corriendo = false;
       _enSesion = false;
@@ -129,14 +155,14 @@ class _TimerPageState extends State<TimerPage> {
 
     if (_resta <= Duration.zero) {
       final eraRound = fase.tipo == TipoFase.round;
-      if (eraRound) sonidos.tocar('fin');
+      if (eraRound) _campanaFinal = sonidos.tocar('fin');
       if (_i >= _fases.length - 1) return _terminar();
       // El nuevo fin se calcula sobre el anterior para no acumular retraso.
       final finAnterior = _finFase;
       _i++;
-      _empezarFase(trasRound: eraRound);
+      _empezarFase();
       _finFase = finAnterior.add(_resta);
-      _siguienteCombo = ahora.add(const Duration(seconds: 3));
+      _siguienteCombo = ahora.add(const Duration(seconds: 6));
     } else {
       final s = _segundos;
       final p = _preset!;
@@ -146,7 +172,18 @@ class _TimerPageState extends State<TimerPage> {
             fase.segundos > p.aviso &&
             s <= p.aviso) {
           _avisado = true;
-          sonidos.tocar('aviso');
+          _sonar(evento: 'aviso', voz: 'Quedan ${p.aviso} segundos');
+        }
+        final pasados = fase.segundos - s;
+        if (p.cada30 &&
+            pasados >= 30 &&
+            pasados ~/ 30 > _ultimaMarca &&
+            s > p.aviso) {
+          _ultimaMarca = pasados ~/ 30;
+          sonidos.tocar('treinta');
+          // Que la voz de una combinación no tape el pitido.
+          final libre = ahora.add(const Duration(seconds: 2));
+          if (_siguienteCombo.isBefore(libre)) _siguienteCombo = libre;
         }
         if (p.combos &&
             almacen.combinaciones.isNotEmpty &&
@@ -159,8 +196,8 @@ class _TimerPageState extends State<TimerPage> {
             )],
           );
         }
-      } else if (s <= 3 && s != _ultimoPitido) {
-        _ultimoPitido = s;
+      } else if (s <= 3 && fase.segundos > 6 && !_cuentaHecha) {
+        _cuentaHecha = true;
         sonidos.tocar('cuenta');
       }
     }

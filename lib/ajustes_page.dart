@@ -189,6 +189,16 @@ class AjustesPage extends StatelessWidget {
                   ),
           ),
         ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Voz que anuncia'),
+        subtitle: const Text('Número de round, tiempo restante y descanso'),
+        value: almacen.voz,
+        onChanged: (v) {
+          almacen.voz = v;
+          almacen.guardar();
+        },
+      ),
       const Etiqueta('Combinaciones por voz'),
       Wrap(
         spacing: 8,

@@ -119,6 +119,15 @@ class PresetsPage extends StatelessWidget {
         }),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
+          title: const Text('Sonido cada 30 segundos'),
+          value: p.cada30,
+          onChanged: (v) {
+            p.cada30 = v;
+            almacen.guardar();
+          },
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
           title: const Text('Combinaciones por voz'),
           subtitle: const Text('Las puedes editar en Ajustes'),
           value: p.combos,

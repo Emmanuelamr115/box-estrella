@@ -10,27 +10,37 @@ DateTime deClave(String s) => DateTime.parse(s);
 /// Suma días de calendario (sin problemas con cambios de horario).
 DateTime sumarDias(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
 
-/// Último día de un mes de mensualidad que empieza en [inicio].
+/// Último día de [n] meses pagados a partir de [inicio].
 /// Respeta meses de 28, 29, 30 y 31 días (años bisiestos incluidos).
-DateTime finDeMes(DateTime inicio) {
-  final diasSiguiente = DateTime(inicio.year, inicio.month + 2, 0).day;
-  if (inicio.day > diasSiguiente) {
-    return DateTime(inicio.year, inicio.month + 1, diasSiguiente);
+DateTime finDeMeses(DateTime inicio, int n) {
+  final diasDestino = DateTime(inicio.year, inicio.month + n + 1, 0).day;
+  if (inicio.day > diasDestino) {
+    return DateTime(inicio.year, inicio.month + n, diasDestino);
   }
-  return DateTime(inicio.year, inicio.month + 1, inicio.day - 1);
+  return DateTime(inicio.year, inicio.month + n, inicio.day - 1);
 }
+
+DateTime finDeMes(DateTime inicio) => finDeMeses(inicio, 1);
+
+/// Último día del periodo pagado: [cantidad] semanas ('semana') o meses ('mes').
+DateTime finDePeriodo(DateTime inicio, String periodo, int cantidad) =>
+    periodo == 'semana'
+    ? sumarDias(inicio, 7 * cantidad - 1)
+    : finDeMeses(inicio, cantidad);
 
 bool esDiaDeClase(DateTime d, Set<int> diasClase, Set<String> cancelados) =>
     diasClase.contains(d.weekday) && !cancelados.contains(clave(d));
 
-/// Fin real de la mensualidad: por cada día de clase cancelado dentro del
+/// Fin real del periodo pagado: por cada día de clase cancelado dentro del
 /// periodo se agrega el siguiente día de clase.
 DateTime finConReposicion(
   DateTime inicio,
   Set<int> diasClase,
-  Set<String> cancelados,
-) {
-  var fin = finDeMes(inicio);
+  Set<String> cancelados, {
+  String periodo = 'mes',
+  int cantidad = 1,
+}) {
+  var fin = finDePeriodo(inicio, periodo, cantidad);
   if (diasClase.isEmpty) return fin;
   var pendientes = 0;
   for (var d = inicio; !d.isAfter(fin); d = sumarDias(d, 1)) {
@@ -62,13 +72,15 @@ int clasesRestantes(
   return n;
 }
 
-/// Un cargo al alumno: mensualidad o venta (vendas, agua, guantes...).
+/// Un cargo al alumno: semana(s), mes(es) o venta (vendas, agua, guantes...).
 class Cargo {
   String concepto;
   double precio;
   double pagado;
   String fecha;
-  bool mensualidad;
+  bool mensualidad; // pago de clases (semanas o meses)
+  String periodo; // 'mes' o 'semana'
+  int cantidad;
 
   Cargo({
     required this.concepto,
@@ -76,6 +88,8 @@ class Cargo {
     this.pagado = 0,
     required this.fecha,
     this.mensualidad = false,
+    this.periodo = 'mes',
+    this.cantidad = 1,
   });
 
   double get debe => precio - pagado;
@@ -86,6 +100,8 @@ class Cargo {
     'pagado': pagado,
     'fecha': fecha,
     'mensualidad': mensualidad,
+    'periodo': periodo,
+    'cantidad': cantidad,
   };
 
   factory Cargo.deJson(Map<String, dynamic> j) => Cargo(
@@ -94,6 +110,8 @@ class Cargo {
     pagado: (j['pagado'] as num).toDouble(),
     fecha: j['fecha'] as String,
     mensualidad: j['mensualidad'] as bool? ?? false,
+    periodo: j['periodo'] as String? ?? 'mes',
+    cantidad: j['cantidad'] as int? ?? 1,
   );
 }
 

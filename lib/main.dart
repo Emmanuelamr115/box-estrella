@@ -8,11 +8,13 @@ import 'alumnos_page.dart';
 import 'calendario_page.dart';
 import 'datos.dart';
 import 'presets_page.dart';
+import 'sonidos.dart';
 import 'timer_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await almacen.cargar();
+  await prepararAudio();
   runApp(const BoxEstrella());
 }
 
