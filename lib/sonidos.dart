@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import 'datos.dart';
+import 'logica.dart';
 
 const eventos = {
   'cuenta': 'Preparación (tablas)',
@@ -48,6 +49,17 @@ class Sonidos {
   final _voz = FlutterTts();
   final _veces = <String, int>{};
 
+  Map<String, String>? _vozElegida;
+
+  /// Se asegura de hablar en español antes de cada frase: al arrancar la app
+  /// el motor de voz puede no estar listo y se quedaba la voz en inglés.
+  Future<void> _enEspanol() async {
+    await _voz.setLanguage('es-MX');
+    _vozElegida ??= vozEnEspanol(await _voz.getVoices as List? ?? []);
+    if (_vozElegida != null) await _voz.setVoice(_vozElegida!);
+    await _voz.setSpeechRate(0.45); // un poco más lenta que lo normal
+  }
+
   /// Toca el sonido y termina cuando acaba de sonar.
   Future<void> tocar(String evento) async {
     final vez = _veces[evento] = (_veces[evento] ?? 0) + 1;
@@ -55,10 +67,9 @@ class Sonidos {
       final j = _jugadores.putIfAbsent(evento, () => AudioPlayer());
       await j.stop();
       final propio = almacen.sonidos[evento];
-      final acabo = j.onPlayerComplete.first.then<void>((_) {}).timeout(
-        const Duration(seconds: 15),
-        onTimeout: () {},
-      );
+      final acabo = j.onPlayerComplete.first
+          .then<void>((_) {})
+          .timeout(const Duration(seconds: 15), onTimeout: () {});
       await j.play(
         propio != null
             ? BytesSource(base64Decode(propio.base64))
@@ -74,7 +85,11 @@ class Sonidos {
 
   Future<void> decir(String texto) async {
     try {
-      await _voz.setLanguage('es-MX');
+      try {
+        await _enEspanol();
+      } catch (e) {
+        debugPrint('No se pudo elegir la voz en español: $e');
+      }
       // focus: la música baja mientras habla y luego vuelve sola.
       await _voz.speak(texto, focus: true);
     } catch (e) {

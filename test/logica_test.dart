@@ -48,12 +48,9 @@ void main() {
     );
     es(
       clave(
-        finConReposicion(
-          DateTime(2026, 12, 23),
-          lv,
-          {'2026-12-25'},
-          periodo: 'semana',
-        ),
+        finConReposicion(DateTime(2026, 12, 23), lv, {
+          '2026-12-25',
+        }, periodo: 'semana'),
       ),
       '2026-12-30',
       'semana con festivo se recorre',
@@ -86,5 +83,40 @@ void main() {
     es(aplicarPago(c, 600), 100.0, 'cambio');
     final f = armarFases([Round(240, 0), Round(180, 60), Round(180, 60)], 10);
     es(f.map((x) => x.segundos).toList(), [10, 240, 180, 60, 180], 'fases');
+  });
+
+  test('historial de pagos: cambio, resto y anular', () {
+    final c = [
+      Cargo(concepto: 'Mensualidad', precio: 400, fecha: '2026-12-01'),
+      Cargo(concepto: 'Agua', precio: 15, fecha: '2026-12-02'),
+    ];
+    final p1 = cobrar(c, 200, DateTime(2026, 12, 24, 18));
+    es(p1.cambio, 0.0, 'sin cambio');
+    es(p1.resta, 215.0, 'resta');
+    final p2 = cobrar(c, 500, DateTime(2026, 12, 24, 19));
+    es(p2.cambio, 285.0, 'cambio');
+    es(p2.resta, 0.0, 'liquidado');
+    es(p2.concepto, 'Mensualidad, Agua', 'conceptos');
+    final copia = c.map((x) => Cargo.deJson(x.aJson())).toList();
+    deshacerPago(copia, Pago.deJson(p2.aJson()));
+    es(totalDeuda(copia), 215.0, 'al anular vuelve la deuda');
+  });
+
+  test('elige una voz en español', () {
+    Map<String, String> v(
+      String n,
+      String l, [
+      String red = '0',
+      String f = '',
+    ]) => {'name': n, 'locale': l, 'network_required': red, 'features': f};
+    final voces = [
+      v('en', 'en-US'),
+      v('espana', 'es-ES'),
+      v('mx-red', 'es-MX', '1'),
+      v('mx', 'es-MX'),
+      v('mx-falta', 'es-MX', '0', 'notInstalled'),
+    ];
+    es(vozEnEspanol(voces)!['name']!, 'mx', 'prefiere México sin internet');
+    es('${vozEnEspanol([v('en', 'en-US')])}', 'null', 'sin español');
   });
 }

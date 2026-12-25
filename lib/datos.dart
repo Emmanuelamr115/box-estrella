@@ -85,19 +85,23 @@ class Alumno {
   String nombre;
   String telefono;
   List<Cargo> cargos;
+  List<Pago> pagos; // historial de dinero recibido
 
   Alumno({
     required this.id,
     required this.nombre,
     this.telefono = '',
     List<Cargo>? cargos,
-  }) : cargos = cargos ?? [];
+    List<Pago>? pagos,
+  }) : cargos = cargos ?? [],
+       pagos = pagos ?? [];
 
   Map<String, dynamic> aJson() => {
     'id': id,
     'nombre': nombre,
     'telefono': telefono,
     'cargos': cargos.map((c) => c.aJson()).toList(),
+    'pagos': pagos.map((p) => p.aJson()).toList(),
   };
 
   factory Alumno.deJson(Map<String, dynamic> j) => Alumno(
@@ -106,6 +110,9 @@ class Alumno {
     telefono: j['telefono'] as String,
     cargos: (j['cargos'] as List)
         .map((c) => Cargo.deJson(c as Map<String, dynamic>))
+        .toList(),
+    pagos: (j['pagos'] as List? ?? [])
+        .map((p) => Pago.deJson(p as Map<String, dynamic>))
         .toList(),
   );
 }

@@ -1,3 +1,5 @@
+import 'package:flutter/cupertino.dart' show CupertinoPicker;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'logica.dart';
@@ -171,17 +173,8 @@ class Duracion extends StatelessWidget {
       ),
       TextButton(
         onPressed: () async {
-          final t = await pedirTexto(
-            context,
-            '$titulo (min:seg)',
-            inicial: reloj(segundos),
-          );
-          if (t == null) return;
-          final p = t.split(':');
-          final v = p.length == 2
-              ? (int.tryParse(p[0]) ?? -1) * 60 + (int.tryParse(p[1]) ?? -1)
-              : int.tryParse(t) ?? -1;
-          if (v >= minimo && v <= 3600) alCambiar(v);
+          final v = await elegirTiempo(context, titulo, segundos);
+          if (v != null) alCambiar(v.clamp(minimo, 3600).toInt());
         },
         child: Text(
           reloj(segundos),
@@ -199,5 +192,83 @@ class Duracion extends StatelessWidget {
         icon: const Icon(Icons.add_circle_outline),
       ),
     ],
+  );
+}
+
+/// Ruedas de minutos y segundos, como en los cronómetros de gimnasio.
+Future<int?> elegirTiempo(BuildContext context, String titulo, int segundos) {
+  var min = segundos ~/ 60;
+  var seg = segundos % 60;
+  final cMin = FixedExtentScrollController(initialItem: min);
+  final cSeg = FixedExtentScrollController(initialItem: seg);
+
+  Widget rueda(
+    String nombre,
+    FixedExtentScrollController c,
+    int total,
+    bool dosCifras,
+    ValueChanged<int> alCambiar,
+  ) => Expanded(
+    child: Column(
+      children: [
+        Text(nombre, style: const TextStyle(color: Colors.white60)),
+        SizedBox(
+          height: 200,
+          child: CupertinoPicker(
+            scrollController: c,
+            itemExtent: 44,
+            looping: true,
+            useMagnifier: true,
+            magnification: 1.15,
+            onSelectedItemChanged: (i) => alCambiar(i % total),
+            children: [
+              for (var i = 0; i < total; i++)
+                Center(
+                  child: Text(
+                    dosCifras ? '$i'.padLeft(2, '0') : '$i',
+                    style: const TextStyle(
+                      fontFamily: 'Oswald',
+                      fontSize: 26,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  return showDialog<int>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(titulo),
+      content: SizedBox(
+        width: 300,
+        // Permite girar las ruedas también arrastrando con el ratón.
+        child: ScrollConfiguration(
+          behavior: const MaterialScrollBehavior().copyWith(
+            dragDevices: PointerDeviceKind.values.toSet(),
+          ),
+          child: Row(
+            children: [
+              rueda('minuto', cMin, 61, false, (v) => min = v),
+              rueda('segundo', cSeg, 60, true, (v) => seg = v),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, min * 60 + seg),
+          child: const Text('Aceptar'),
+        ),
+      ],
+    ),
   );
 }

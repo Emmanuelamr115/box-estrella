@@ -189,6 +189,7 @@ class AjustesPage extends StatelessWidget {
                   ),
           ),
         ),
+      const Etiqueta('Voz'),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('Voz que anuncia'),

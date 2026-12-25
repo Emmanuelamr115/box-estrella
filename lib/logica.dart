@@ -72,6 +72,105 @@ int clasesRestantes(
   return n;
 }
 
+/// De las voces del teléfono, la mejor en español que ya esté descargada.
+/// Sin esto, algunos teléfonos leen las frases con la voz en inglés.
+Map<String, String>? vozEnEspanol(List<dynamic> voces) {
+  const preferidas = ['es-mx', 'es-us', 'es-419', 'es-es'];
+  int orden(Map<String, String> v) {
+    final i = preferidas.indexOf(v['locale']!.toLowerCase());
+    return (i < 0 ? preferidas.length : i) * 2 +
+        (v['network_required'] == '1' ? 1 : 0);
+  }
+
+  final espanol = [
+    for (final v in voces)
+      if (v is Map &&
+          v['name'] != null &&
+          '${v['locale']}'.toLowerCase().startsWith('es') &&
+          !'${v['features']}'.contains('notInstalled'))
+        v.map((k, x) => MapEntry('$k', '$x')),
+  ]..sort((a, b) => orden(a).compareTo(orden(b)));
+  if (espanol.isEmpty) return null;
+  return {'name': espanol.first['name']!, 'locale': espanol.first['locale']!};
+}
+
+/// Un pago recibido: cuánto dio el alumno, el cambio y lo que quedó debiendo.
+class Pago {
+  final String fecha; // fecha y hora (ISO)
+  final double dio;
+  final double cambio;
+  final double resta;
+  final Map<String, double> abonos; // id del cargo -> cantidad abonada
+  final String concepto;
+
+  Pago({
+    required this.fecha,
+    required this.dio,
+    required this.cambio,
+    required this.resta,
+    required this.abonos,
+    required this.concepto,
+  });
+
+  double get abonado => dio - cambio;
+
+  Map<String, dynamic> aJson() => {
+    'fecha': fecha,
+    'dio': dio,
+    'cambio': cambio,
+    'resta': resta,
+    'abonos': abonos,
+    'concepto': concepto,
+  };
+
+  factory Pago.deJson(Map<String, dynamic> j) => Pago(
+    fecha: j['fecha'] as String,
+    dio: (j['dio'] as num).toDouble(),
+    cambio: (j['cambio'] as num).toDouble(),
+    resta: (j['resta'] as num).toDouble(),
+    abonos: (j['abonos'] as Map<String, dynamic>).map(
+      (k, v) => MapEntry(k, (v as num).toDouble()),
+    ),
+    concepto: j['concepto'] as String,
+  );
+}
+
+/// Aplica el pago a los cargos y regresa el registro para el historial.
+Pago cobrar(List<Cargo> cargos, double dio, DateTime ahora) {
+  final antes = {for (final c in cargos) c: c.pagado};
+  final cambio = aplicarPago(cargos, dio);
+  final abonos = <String, double>{};
+  final conceptos = <String>[];
+  for (final c in cargos) {
+    final abono = ((c.pagado - antes[c]!) * 100).round() / 100;
+    if (abono > 0) {
+      abonos[c.id] = abono;
+      conceptos.add(c.concepto);
+    }
+  }
+  return Pago(
+    fecha: ahora.toIso8601String(),
+    dio: dio,
+    cambio: cambio,
+    resta: (totalDeuda(cargos) * 100).round() / 100,
+    abonos: abonos,
+    concepto: conceptos.join(', '),
+  );
+}
+
+/// Deshace un pago capturado por error: los cargos vuelven a deberse.
+void deshacerPago(List<Cargo> cargos, Pago p) {
+  for (final c in cargos) {
+    final abono = p.abonos[c.id];
+    if (abono == null) continue;
+    final nuevo = ((c.pagado - abono) * 100).round() / 100;
+    c.pagado = nuevo < 0 ? 0 : nuevo;
+  }
+}
+
+int _serie = 0;
+String _nuevoId() => '${DateTime.now().microsecondsSinceEpoch}-${_serie++}';
+
 /// Un cargo al alumno: semana(s), mes(es) o venta (vendas, agua, guantes...).
 class Cargo {
   String concepto;
@@ -81,6 +180,7 @@ class Cargo {
   bool mensualidad; // pago de clases (semanas o meses)
   String periodo; // 'mes' o 'semana'
   int cantidad;
+  final String id;
 
   Cargo({
     required this.concepto,
@@ -90,7 +190,8 @@ class Cargo {
     this.mensualidad = false,
     this.periodo = 'mes',
     this.cantidad = 1,
-  });
+    String? id,
+  }) : id = id ?? _nuevoId();
 
   double get debe => precio - pagado;
 
@@ -102,6 +203,7 @@ class Cargo {
     'mensualidad': mensualidad,
     'periodo': periodo,
     'cantidad': cantidad,
+    'id': id,
   };
 
   factory Cargo.deJson(Map<String, dynamic> j) => Cargo(
@@ -112,6 +214,7 @@ class Cargo {
     mensualidad: j['mensualidad'] as bool? ?? false,
     periodo: j['periodo'] as String? ?? 'mes',
     cantidad: j['cantidad'] as int? ?? 1,
+    id: j['id'] as String?,
   );
 }
 

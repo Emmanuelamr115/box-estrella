@@ -1,7 +1,7 @@
 name: box_estrella
 description: Club de Box Estrella - temporizador de rounds, calendario y alumnos.
 publish_to: none
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: ^3.11.0

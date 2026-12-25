@@ -34,6 +34,51 @@ class _TimerPageState extends State<TimerPage> {
   Preset? _preset; // el que se está corriendo
 
   @override
+  void initState() {
+    super.initState();
+    SegundoPlano.escuchar(_accion);
+  }
+
+  /// Botones de la notificación.
+  void _accion(String accion) {
+    if (!mounted) return;
+    switch (accion) {
+      case 'pausar':
+        if (_corriendo) _pausar();
+      case 'reanudar':
+        _iniciar();
+      case 'siguiente':
+        _saltar();
+      case 'anterior':
+        _anterior();
+      case 'reiniciar':
+        _reiniciar(quitarAviso: false);
+    }
+  }
+
+  /// Pone al día la notificación con la fase actual.
+  void _aviso() {
+    final preset = _enSesion ? _preset! : almacen.preset;
+    final fase = _enSesion ? _fases[_i] : null;
+    final titulo = fase == null
+        ? (_terminado ? '¡Terminado!' : 'Listo para empezar')
+        : switch (fase.tipo) {
+            TipoFase.preparacion => 'Prepárate',
+            TipoFase.round =>
+              'Round ${fase.round + 1} de ${preset.rounds.length}',
+            TipoFase.descanso => 'Descanso',
+          };
+    final duracion = (fase?.segundos ?? 0) * 1000;
+    SegundoPlano.mostrar(
+      titulo: titulo,
+      texto: 'Box Estrella · ${preset.nombre}',
+      corriendo: _corriendo,
+      duracion: duracion,
+      posicion: (duracion - _resta.inMilliseconds).clamp(0, duracion).toInt(),
+    );
+  }
+
+  @override
   void dispose() {
     _tic?.cancel();
     _pantalla(false);
@@ -66,24 +111,23 @@ class _TimerPageState extends State<TimerPage> {
     _siguienteCombo = DateTime.now().add(const Duration(seconds: 3));
     _tic = Timer.periodic(const Duration(milliseconds: 100), (_) => _avanzar());
     _pantalla(true);
-    SegundoPlano.iniciar();
     setState(() => _corriendo = true);
+    _aviso();
   }
 
   void _pausar() {
     _tic?.cancel();
     _turno++;
-    SegundoPlano.detener();
     _resta = _finFase.difference(DateTime.now());
     sonidos.callar();
     _pantalla(false);
     setState(() => _corriendo = false);
+    _aviso();
   }
 
-  void _reiniciar() {
+  void _reiniciar({bool quitarAviso = true}) {
     _tic?.cancel();
     _turno++;
-    SegundoPlano.detener();
     sonidos.callar();
     _pantalla(false);
     setState(() {
@@ -91,17 +135,31 @@ class _TimerPageState extends State<TimerPage> {
       _enSesion = false;
       _terminado = false;
     });
+    if (quitarAviso) {
+      SegundoPlano.detener();
+    } else {
+      _aviso();
+    }
   }
 
   /// Primero [antes] (la campana anterior), luego el efecto [evento] y al
   /// final la voz, para que no se encimen. Se corta si se pausa o cambia de fase.
-  Future<void> _sonar({Future<void>? antes, String? evento, String? voz}) async {
+  Future<void> _sonar({
+    Future<void>? antes,
+    String? evento,
+    String? voz,
+  }) async {
     final turno = _turno;
     bool vigente() => mounted && _turno == turno;
     if (antes != null) await antes;
     if (!vigente()) return;
     if (evento != null) await sonidos.tocar(evento);
-    if (vigente() && voz != null && almacen.voz) await sonidos.decir(voz);
+    if (voz == null || !almacen.voz || !vigente()) return;
+    // Un respiro entre el efecto y la voz para que no se mezclen.
+    if (evento != null || antes != null) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+    }
+    if (vigente()) await sonidos.decir(voz);
   }
 
   void _empezarFase() {
@@ -131,6 +189,17 @@ class _TimerPageState extends State<TimerPage> {
       _empezarFase();
       _finFase = DateTime.now().add(_resta);
     });
+    _aviso();
+  }
+
+  void _anterior() {
+    if (!_enSesion) return;
+    setState(() {
+      if (_i > 0) _i--;
+      _empezarFase();
+      _finFase = DateTime.now().add(_resta);
+    });
+    _aviso();
   }
 
   void _terminar() {
@@ -139,13 +208,14 @@ class _TimerPageState extends State<TimerPage> {
     _pantalla(false);
     // Se espera a que suene la campana final antes de soltar el 2º plano.
     Future.delayed(const Duration(seconds: 8), () {
-      if (!_corriendo) SegundoPlano.detener();
+      if (mounted && _terminado) SegundoPlano.detener();
     });
     setState(() {
       _corriendo = false;
       _enSesion = false;
       _terminado = true;
     });
+    _aviso();
   }
 
   void _avanzar() {
@@ -162,6 +232,8 @@ class _TimerPageState extends State<TimerPage> {
       _i++;
       _empezarFase();
       _finFase = finAnterior.add(_resta);
+      _resta = _finFase.difference(ahora);
+      _aviso();
       _siguienteCombo = ahora.add(const Duration(seconds: 6));
     } else {
       final s = _segundos;
@@ -172,7 +244,7 @@ class _TimerPageState extends State<TimerPage> {
             fase.segundos > p.aviso &&
             s <= p.aviso) {
           _avisado = true;
-          _sonar(evento: 'aviso', voz: 'Quedan ${p.aviso} segundos');
+          _sonar(evento: 'aviso', voz: '${p.aviso} segundos');
         }
         final pasados = fase.segundos - s;
         if (p.cada30 &&
